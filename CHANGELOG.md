@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tests: the fancy-conformance pin moved from 0.69.0 to 0.70.0 (dev-only). No runtime change; nothing to do.
 - Dropped the unused `pestphp/pest-plugin-laravel` dev dependency. No test
   called its helpers, and its last release (2026-07-29) is past the org's
   third-party freshness bar. Dev-only: nothing a consumer installs changes.

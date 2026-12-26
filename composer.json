@@ -11,6 +11,7 @@
         "particle-academy/laravel-fms": ">=0.2 <2.0"
     },
     "require-dev": {
+        "particle-academy/fancy-conformance": "^0.69.0",
         "pestphp/pest": "^5.0"
     },
     "autoload": {

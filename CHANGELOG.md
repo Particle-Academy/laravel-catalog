@@ -13,6 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Exact money conversion** in `LaravelCatalog\Money`:
+  `Money::toMinorUnits('19.99', 2)` is `1999`, `Money::formatMinorUnits(1999, 2)`
+  is `'19.99'`, `Money::lineTotal($unitAmount, $quantity)`, and
+  `Money::currencyExponent('JPY')` is `0`. No float is involved, so
+  `(int) (19.99 * 100) = 1998` cannot happen. Input it cannot convert exactly is
+  refused: a float, text that is not a plain decimal, a result past
+  `PHP_INT_MAX`, or more decimals than the currency has
+  (`MoneyPrecisionException`). New classes; nothing to do unless you convert
+  prices by hand, in which case use these instead.
+- Tests: the shared `shared/money-minor-units` suite from `fancy-conformance`,
+  a new dev dependency. The Node and Python versions run the same 26 rows.
+
 ### Changed
 
 - Dropped the unused `pestphp/pest-plugin-laravel` dev dependency. No test

@@ -25,6 +25,14 @@ job, the `ProductSyncedToStripe` event, the `Catalog` facade, `CatalogManager`
 and `CatalogServiceProvider`. Migrations, factories and seeders are under
 `database/`; the config is `config/catalog.php`.
 
+## Shared fixtures
+
+`src/Money.php` runs the `shared/money-minor-units` rows from `fancy-conformance`
+in `tests/Unit/MoneyTest.php`; the Node and Python versions run the same rows.
+Its refusals are tested there too, because a table of return values cannot
+express them. The suite version is pinned by `PINNED_SUITE_VERSION`: move it with
+the `require-dev` range.
+
 ## Changelog
 
 Update `CHANGELOG.md` (`[Unreleased]`) in the same commit as the change.

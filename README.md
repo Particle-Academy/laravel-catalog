@@ -469,9 +469,10 @@ When Stripe answers with an error, the sync throws Stripe's exception and
 `external_id` stays as it was, so you can sync again. The one exception is a price
 Stripe says does not exist: the sync creates it again.
 
-Syncing a product that is already on Stripe replaces its description, unit label
-and images there, and clears the ones that are empty in your app. Stripe has no way
-to clear a statement descriptor.
+Syncing a product that is already on Stripe clears its description there when yours
+is empty or `null`. `unit_label` and `images` are cleared only by an empty string and an
+empty list; `null` leaves what Stripe has. Stripe has no way to clear a statement
+descriptor.
 
 #### Metadata on Stripe
 

@@ -168,8 +168,70 @@ it('replaces a customer-chosen amount only when its limits changed', function (i
     expect($this->stripe->sent('post /v1/prices'))->toHaveCount($created);
 })->with(['the same' => [500, 0], 'changed' => [600, 1]]);
 
-it('clears what was removed from a product Stripe already has', function (?string $text, ?array $images) {
-    $this->product->update(['description' => $text, 'unit_label' => $text, 'images' => $images]);
+it('replaces a price switched between recurring and one-time', function (array $stored, array $atStripe, int $created) {
+    $price = ($this->price)($stored, $atStripe);
+
+    ($this->sync)($price);
+
+    $creates = $this->stripe->sent('post /v1/prices');
+    expect($creates)->toHaveCount($created)
+        ->and($price->fresh()->external_id === 'price_old')->toBe($created === 0);
+    if ($created) {
+        expect($this->stripe->sent('post /v1/prices/price_old'))->toHaveCount(1)
+            ->and($this->stripe->sent('post /v1/prices/price_old')[0])->not->toHaveKey('metadata')
+            ->and(isset($creates[0]['recurring']))->toBe($price->isRecurring());
+    }
+})->with([
+    'to one-time' => [['type' => Price::TYPE_ONE_TIME, 'recurring_interval' => null], [], 1],
+    'to recurring' => [[], ['recurring' => null], 1],
+    'still one-time' => [['type' => Price::TYPE_ONE_TIME, 'recurring_interval' => null], ['recurring' => null], 0],
+]);
+
+it('takes a price saved without a type as recurring, like the database does', function (?string $external, int $created) {
+    $fields = ['product_id' => $this->product->id, 'external_id' => $external, 'currency' => 'USD', 'unit_amount' => 1900, 'recurring_interval' => 'month'];
+    ($this->price)();
+    ($this->sync)(Price::create($fields));
+
+    $creates = $this->stripe->sent('post /v1/prices');
+    expect($creates)->toHaveCount($created);
+    if ($created) {
+        expect($creates[0]['recurring']['interval'])->toBe('month');
+    }
+})->with(['new' => [null, 1], 'on Stripe' => ['price_old', 0]]);
+
+it('creates a one-time price without a type, which Stripe does not know', function () {
+    $price = ($this->price)(['type' => Price::TYPE_ONE_TIME, 'recurring_interval' => null, 'external_id' => null]);
+
+    ($this->sync)($price);
+
+    expect($this->stripe->sent('post /v1/prices')[0])->not->toHaveKeys(['type'])
+        ->not->toHaveKeys(['recurring']);
+});
+
+it('sends a lookup key when only that changed, and none when there is none', function (?string $key, array $sent) {
+    ($this->sync)(($this->price)(['lookup_key' => $key]));
+
+    $update = $this->stripe->sent('post /v1/prices/price_old')[0];
+    expect($this->stripe->sent('post /v1/prices'))->toBe([])
+        ->and(array_intersect_key($update, ['lookup_key' => 1, 'transfer_lookup_key' => 1]))->toBe($sent);
+})->with([
+    'a key' => ['pro-monthly', ['lookup_key' => 'pro-monthly', 'transfer_lookup_key' => 'true']],
+    'no key' => [null, []],
+]);
+
+it('clears a removed description, and leaves fields the app does not manage alone', function () {
+    $this->product->update(['description' => null, 'unit_label' => null, 'images' => null]);
+
+    (new StripeCatalogService)->syncProduct($this->product);
+
+    $sent = $this->stripe->sent('post /v1/products/prod_x')[0];
+    expect($sent['description'])->toBe('')
+        ->and($sent)->not->toHaveKey('unit_label')
+        ->and($sent)->not->toHaveKey('images');
+});
+
+it('clears fields the app emptied', function () {
+    $this->product->update(['description' => '', 'unit_label' => '', 'images' => []]);
 
     (new StripeCatalogService)->syncProduct($this->product);
 
@@ -177,13 +239,13 @@ it('clears what was removed from a product Stripe already has', function (?strin
     expect($sent)->toMatchArray(['description' => '', 'unit_label' => '', 'images' => ''])
         // Stripe documents no way to clear this one.
         ->and($sent)->not->toHaveKey('statement_descriptor');
-})->with(['null' => [null, null], 'empty' => ['', []]]);
+});
 
 it('sends what a product has, and leaves empty fields out of a new one', function () {
     $fields = ['description' => 'All of it', 'unit_label' => 'seat', 'images' => ['https://example.com/a.png']];
     $this->product->update($fields);
     (new StripeCatalogService)->syncProduct($this->product);
-    (new StripeCatalogService)->syncProduct(Product::create(['name' => 'New', 'description' => '']));
+    (new StripeCatalogService)->syncProduct(Product::create(['name' => 'New', 'description' => '', 'unit_label' => '', 'images' => []]));
 
     $created = $this->stripe->sent('post /v1/products')[0];
     expect($this->stripe->sent('post /v1/products/prod_x')[0])->toMatchArray($fields)

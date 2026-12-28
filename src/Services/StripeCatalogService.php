@@ -60,12 +60,17 @@ class StripeCatalogService
             }
 
             if ($product->external_id) {
-                // Stripe keeps a field the request leaves out, so one that was
-                // removed here is sent empty, which clears it. Stripe has no way
-                // to clear statement_descriptor.
+                // Stripe keeps a field the request leaves out, and clears one that
+                // is sent empty. For unit_label and images null means the app does
+                // not manage the field, so whatever Stripe has stays. Stripe has no
+                // way to clear statement_descriptor.
                 $stripeProductData['description'] = (string) $product->description;
-                $stripeProductData['unit_label'] = (string) $product->unit_label;
-                $stripeProductData['images'] = $product->images ?: '';
+                if ($product->unit_label !== null) {
+                    $stripeProductData['unit_label'] = $product->unit_label;
+                }
+                if ($product->images !== null) {
+                    $stripeProductData['images'] = $product->images ?: '';
+                }
 
                 $stripeProduct = $this->stripe->products->update($product->external_id, $stripeProductData);
             } else {
@@ -188,7 +193,11 @@ class StripeCatalogService
                 $stripePriceData['custom_unit_amount'] = $price->custom_unit_amount;
             }
 
-            if ($price->type === Price::TYPE_RECURRING) {
+            // A price without `recurring` is a one-time price. Stripe takes no `type`.
+            // A price created without a type is recurring in the database, but its
+            // model does not know that until it is read again.
+            $recurring = ($price->type ?? Price::TYPE_RECURRING) === Price::TYPE_RECURRING;
+            if ($recurring) {
                 $stripePriceData['recurring'] = [
                     'interval' => $price->recurring_interval,
                     'interval_count' => $price->recurring_interval_count ?? 1,
@@ -204,8 +213,6 @@ class StripeCatalogService
                 } else {
                     $stripePriceData['recurring']['usage_type'] = 'licensed';
                 }
-            } else {
-                $stripePriceData['type'] = 'one_time';
             }
 
             $existingPrice = $price->external_id ? $this->findStripePrice($price->external_id) : null;
@@ -220,7 +227,8 @@ class StripeCatalogService
                 // archives a live price and churns its id for nothing.
                 $pricingChanged = ! self::sameAmount($existingPrice->unit_amount, $price->unit_amount)
                     || $existingPrice->currency !== strtolower($price->currency)
-                    || ($price->type === Price::TYPE_RECURRING && (
+                    || isset($existingPrice->recurring) !== $recurring
+                    || ($recurring && (
                         $existingPrice->recurring->interval !== $price->recurring_interval
                         || $existingPrice->recurring->interval_count !== ($price->recurring_interval_count ?? 1)
                         || ($existingPrice->recurring->usage_type ?? 'licensed') !== ($stripePriceData['recurring']['usage_type'] ?? 'licensed')

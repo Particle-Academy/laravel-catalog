@@ -48,7 +48,7 @@ This package contains all Catalog-related logic extracted from the main applicat
 Configure broadcasting channels in `routes/channels.php`:
 
 ```php
-Broadcast::channel(config('catalog.broadcast_channel', 'admin.products'), function ($user) {
+Broadcast::channel('admin.products', function ($user) {
     return $user->isAdmin();
 });
 ```

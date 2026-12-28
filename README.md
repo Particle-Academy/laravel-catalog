@@ -42,7 +42,7 @@ A Laravel package for managing Stripe catalog (Products and Prices) via a facade
 - **Product Management**: Create, edit, and manage Stripe products with full CRUD operations
 - **Price Management**: Manage recurring (subscription) and one-time prices for products
 - **Plans Support**: Plans are simply Products with recurring Prices - no separate model needed
-- **Stripe Sync**: Automatic or manual synchronization with Stripe's catalog
+- **Stripe Sync**: Sync products and prices to Stripe when you call it, directly or on a queue
 - **Facade API**: Complete programmatic access via `Catalog` facade - bring your own UI
 - **Product Features**: Support for product features and feature configurations via FMS integration
 - **Checkout Integration**: Ready-to-use Stripe Checkout session creation for subscriptions and one-time payments
@@ -76,10 +76,11 @@ php artisan vendor:publish --tag=catalog-config
 ```
 
 This creates `config/catalog.php` where you can customize:
-- Auto-sync to Stripe
-- Queue connection for sync jobs
-- Broadcasting channel
 - **Table names** (see [Custom table names](#custom-table-names) below)
+- Whether the package loads Cashier's migrations
+
+It also lists three settings that have no effect yet; see
+[Configuration File](#configuration-file).
 
 ### Step 3: Run Migrations
 
@@ -149,10 +150,6 @@ Add these to your `.env` file:
 # Stripe Configuration (via Laravel Cashier)
 STRIPE_KEY=your_stripe_key
 STRIPE_SECRET=your_stripe_secret
-
-# Catalog Package Configuration
-CATALOG_AUTO_SYNC_STRIPE=false
-CATALOG_QUEUE_CONNECTION=default
 ```
 
 ### Configuration File
@@ -161,16 +158,27 @@ After publishing, edit `config/catalog.php`:
 
 ```php
 return [
-    // Auto-sync products/prices to Stripe when created/updated
-    'auto_sync_stripe' => env('CATALOG_AUTO_SYNC_STRIPE', false),
+    // Let this package load Cashier's migrations
+    'load_cashier_migrations' => env('CATALOG_LOAD_CASHIER_MIGRATIONS', false),
 
-    // Queue connection for sync jobs
-    'queue_connection' => env('CATALOG_QUEUE_CONNECTION', 'default'),
-
-    // Broadcasting channel for sync events
-    'broadcast_channel' => 'admin.products',
+    // Table names: see "Custom table names" above
+    'tables' => [
+        'products' => 'products',
+        'prices' => 'prices',
+        'product_features' => 'product_features',
+        'product_feature_configs' => 'product_feature_configs',
+    ],
 ];
 ```
+
+Nothing in this package reads these three settings today, so changing them has
+no effect:
+
+| Setting | What happens instead |
+|---|---|
+| `auto_sync_stripe` | Saving a product or price never syncs it. [Dispatch the job yourself](#syncing-when-a-product-is-saved). |
+| `queue_connection` | The job runs on your app's default connection, unless you choose one when you dispatch it. |
+| `broadcast_channel` | The sync event always uses the private channel `admin.products`. |
 
 ## Core Concepts
 
@@ -472,15 +480,26 @@ characters in a key, 500 in a value, and no square brackets in a key. A product
 or price over a limit is not sent: the sync throws `StripeMetadataException`,
 which names the key. Nothing is shortened or dropped.
 
-#### Auto Sync
+#### Syncing when a product is saved
 
-Enable auto-sync in `config/catalog.php`:
+The package does not sync on save, whatever `auto_sync_stripe` is set to.
+Dispatch the job where your app saves the product or its prices:
 
 ```php
-'auto_sync_stripe' => true,
+use LaravelCatalog\Jobs\SyncProductToStripe;
+
+$product->update(['name' => 'Pro Plus']);
+
+SyncProductToStripe::dispatch($product->id);
+
+// On a connection and queue you choose
+SyncProductToStripe::dispatch($product->id)
+    ->onConnection('redis')
+    ->onQueue('stripe');
 ```
 
-Products and prices will automatically sync to Stripe when created or updated.
+Do not dispatch it from the model's `saved` or `updated` event. The job saves the
+product and its prices too, so it would keep dispatching itself.
 
 ### Creating Checkout Sessions
 
@@ -1078,12 +1097,12 @@ For more detailed FMS integration examples, see the [FMS Integration Guide](http
 
 ## Broadcasting
 
-The package broadcasts `ProductSyncedToStripe` events. Configure broadcasting in `routes/channels.php`:
+`SyncProductToStripe` broadcasts `ProductSyncedToStripe` on the private channel `admin.products` when it finishes. Authorize that channel in `routes/channels.php`:
 
 ```php
 use Illuminate\Support\Facades\Broadcast;
 
-Broadcast::channel(config('catalog.broadcast_channel', 'admin.products'), function ($user) {
+Broadcast::channel('admin.products', function ($user) {
     return $user->isAdmin(); // Adjust based on your auth logic
 });
 ```

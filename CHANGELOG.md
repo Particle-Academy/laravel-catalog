@@ -37,6 +37,21 @@ No migration, and nothing to change in your code unless an entry says so.
   values, no square brackets in keys) is refused with a `StripeMetadataException`
   that names the key, before that product or price is sent. If you catch Stripe's
   `ApiErrorException` for this case, catch the new exception too.
+- A number with decimals inside metadata now reaches Stripe as the same text the
+  Node and Python packages send, whatever PHP's `serialize_precision` is: `5.0` as
+  `5`, `0.00001` rather than `1.0e-5`. Nothing to do unless you compare that
+  text on Stripe.
+- Docs: the README, the Boost guide and the config file said that
+  `auto_sync_stripe`, `queue_connection` and `broadcast_channel` do something.
+  Nothing in this package reads them. The docs now say so and show how to dispatch
+  `SyncProductToStripe`. The settings stay in the config file and behave as
+  before. If you relied on `auto_sync_stripe`, your products were not being
+  synced: dispatch the job where you save them.
+- Docs: the Boost guide named `Catalog` methods that do not exist
+  (`createProduct`, `createPrice`, `createCheckoutSession`, `syncAllProducts`,
+  `queueSyncProduct`), and a `product()` method that Cashier's subscription does
+  not have. It now shows the real calls. If an agent wrote code from it, check for
+  those names.
 - A class extending `Product` or `ProductFeature` looked for foreign keys named
   after itself, such as `my_product_id`. `prices()`, `activePrices()`,
   `productFeatures()` and `products()` now always use `product_id` and

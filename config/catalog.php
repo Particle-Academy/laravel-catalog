@@ -6,8 +6,9 @@ return [
     | Auto Sync to Stripe
     |--------------------------------------------------------------------------
     |
-    | When enabled, products and prices will automatically sync to Stripe
-    | when created or updated. Set to false to manually control syncing.
+    | Nothing in this package reads this setting today, so `true` syncs
+    | nothing. Dispatch `LaravelCatalog\Jobs\SyncProductToStripe` where your
+    | app saves a product or price.
     |
     */
 
@@ -36,7 +37,9 @@ return [
     | Queue Connection
     |--------------------------------------------------------------------------
     |
-    | The queue connection to use for syncing products to Stripe.
+    | Nothing in this package reads this setting today. The sync job runs on
+    | your app's default connection unless you choose one when dispatching it:
+    | `SyncProductToStripe::dispatch($product->id)->onConnection('redis')`.
     |
     */
 
@@ -47,7 +50,8 @@ return [
     | Broadcasting Channel
     |--------------------------------------------------------------------------
     |
-    | The broadcasting channel name for product sync events.
+    | Nothing in this package reads this setting today. The sync event always
+    | broadcasts on the private channel `admin.products`.
     |
     */
 

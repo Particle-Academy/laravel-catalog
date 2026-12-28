@@ -47,7 +47,10 @@ the request the real SDK would send and can edit a row while it is in flight.
   changed during the job. Times have whole-second precision, so the job compares
   the row's contents, not its timestamps.
 - **`src/StripeMetadata.php` and `stripeMetadata` in `fancy-catalog-js` give the
-  same strings.** Change them together.
+  same strings,** and so does `stripe_metadata.py` in `fancy-catalog-py`. Change
+  them together. `tests/fixtures/stripe-metadata-strings.json` is the same file
+  in all three.
+- **Docs may only name `Catalog::` methods that exist.** `DocsTest` checks it.
 
 ## Changelog
 

@@ -44,10 +44,7 @@ final class StripeMetadata
                 continue; // The Stripe SDK drops nulls too.
             }
 
-            $value = is_string($value) ? $value : json_encode(
-                $value,
-                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS | JSON_THROW_ON_ERROR,
-            );
+            $value = is_string($value) ? $value : self::json($value);
 
             self::check((string) $key, $value);
             $out[$key] = $value;
@@ -66,6 +63,65 @@ final class StripeMetadata
         }
 
         return $out;
+    }
+
+    /**
+     * JSON exactly as JavaScript writes it, so every language sends Stripe the
+     * same text. `json_encode` differs only in how it writes some floats.
+     */
+    private static function json(mixed $value): string
+    {
+        if (is_float($value)) {
+            return self::number($value);
+        }
+
+        if (! is_array($value)) {
+            return json_encode(
+                $value,
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS | JSON_THROW_ON_ERROR,
+            );
+        }
+
+        if (array_is_list($value)) {
+            return '['.implode(',', array_map(self::json(...), $value)).']';
+        }
+
+        $pairs = [];
+        foreach ($value as $key => $item) {
+            $pairs[] = self::json((string) $key).':'.self::json($item);
+        }
+
+        return '{'.implode(',', $pairs).'}';
+    }
+
+    /** A float as JavaScript writes it: `5`, `0.00001`, `1.5e-7`, `1e+21`. */
+    private static function number(float $value): string
+    {
+        if (! is_finite($value)) {
+            return 'null';
+        }
+        if ($value === 0.0) {
+            return '0';
+        }
+
+        // The shortest digits that read back as the same float, whatever the
+        // `serialize_precision` setting is.
+        [$mantissa, $exponent] = explode('E', sprintf('%.*H', -1, abs($value)).'E0');
+        [$whole, $fraction] = explode('.', $mantissa.'.');
+        $digits = ltrim($whole.$fraction, '0');
+        $point = strlen($digits) - strlen($fraction) + (int) $exponent;
+        $digits = rtrim($digits, '0');
+        $count = strlen($digits);
+
+        $text = match (true) {
+            $point > 21 || $point <= -6 => $digits[0].($count > 1 ? '.'.substr($digits, 1) : '')
+                .'e'.($point > 0 ? '+' : '-').abs($point - 1),
+            $point <= 0 => '0.'.str_repeat('0', -$point).$digits,
+            $point >= $count => str_pad($digits, $point, '0'),
+            default => substr($digits, 0, $point).'.'.substr($digits, $point),
+        };
+
+        return ($value < 0 ? '-' : '').$text;
     }
 
     private static function check(string $key, string $value): void

@@ -7,8 +7,8 @@ This package provides Stripe catalog (Products and Prices) management via a faca
 - **Product Management**: Create, edit, and manage Stripe products with full CRUD operations
 - **Price Management**: Manage recurring (subscription) and one-time prices for products
 - **Plans Support**: Plans are simply Products with recurring Prices - no separate model needed
-- **Stripe Sync**: Automatic or manual synchronization with Stripe's catalog
-- **Facade API**: Complete programmatic access via `Catalog` facade - bring your own UI
+- **Stripe Sync**: Sync products and prices to Stripe when you call it, directly or on a queue
+- **Facade API**: Stripe sync and checkout via the `Catalog` facade; products and prices are Eloquent models - bring your own UI
 - **Product Features**: Support for product features and feature configurations via FMS integration
 - **Checkout Integration**: Ready-to-use Stripe Checkout session creation for subscriptions and one-time payments
 
@@ -41,10 +41,6 @@ Configure in `config/catalog.php`:
 @verbatim
 <code-snippet name="Catalog Configuration" lang="php">
 return [
-    'auto_sync_stripe' => env('CATALOG_AUTO_SYNC_STRIPE', false),
-    'queue_connection' => env('CATALOG_QUEUE_CONNECTION', 'default'),
-    'broadcast_channel' => 'admin.products',
-
     // Override table names when your schema differs (e.g. prefixed).
     // Models AND migrations read these; create migrations self-skip when
     // the table exists or an FK target is absent.
@@ -58,6 +54,12 @@ return [
 </code-snippet>
 @endverbatim
 
+Nothing in this package reads `auto_sync_stripe`, `queue_connection` or
+`broadcast_channel` today, although the config file lists them. Saving a product
+does not sync it, the job uses the app's default queue connection, and the sync
+event always broadcasts on the private channel `admin.products`. Dispatch the job
+yourself, as shown under "Syncing to Stripe".
+
 When your app already has a `products` table, prefix catalog's
 (`catalog_products`, etc.) via the `tables` block — no fork needed. This
 mirrors `laravel-fms` v0.7.0's `fms.tables`.
@@ -67,32 +69,34 @@ mirrors `laravel-fms` v0.7.0's `fms.tables`.
 @verbatim
 <code-snippet name="Catalog Facade Usage" lang="php">
 use LaravelCatalog\Facades\Catalog;
+use LaravelCatalog\Models\Price;
+use LaravelCatalog\Models\Product;
 
-// Create a product
-$product = Catalog::createProduct([
+// Products and prices are Eloquent models
+$product = Product::create([
     'name' => 'Pro Plan',
     'description' => 'Professional features',
     'metadata' => ['key' => 'value'],
 ]);
 
-// Create a price
-$price = Catalog::createPrice($product, [
-    'amount' => 2999, // in cents
-    'currency' => 'usd',
-    'recurring' => [
-        'interval' => 'month',
-    ],
+$price = Price::create([
+    'product_id' => $product->id,
+    'unit_amount' => 2999, // in cents
+    'currency' => 'USD',
+    'type' => Price::TYPE_RECURRING,
+    'recurring_interval' => 'month',
 ]);
 
-// Sync product to Stripe
+// Sync the product and its prices to Stripe
 Catalog::syncProductAndPrices($product);
 
-// Create checkout session
-$checkout = Catalog::createCheckoutSession($user, [
-    'price' => $price->stripe_price_id,
-    'success_url' => route('checkout.success'),
-    'cancel_url' => route('checkout.cancel'),
-]);
+// Create a checkout session (the sync gave the stored price its Stripe id)
+$checkout = Catalog::subscriptionCheckout(
+    $user,
+    $price->refresh(),
+    route('checkout.success'),
+    route('checkout.cancel'),
+);
 </code-snippet>
 @endverbatim
 
@@ -101,21 +105,12 @@ $checkout = Catalog::createCheckoutSession($user, [
 @verbatim
 <code-snippet name="Create Product" lang="php">
 use LaravelCatalog\Models\Product;
-use LaravelCatalog\Facades\Catalog;
 
-// Using facade
-$product = Catalog::createProduct([
+$product = Product::create([
     'name' => 'Basic Plan',
     'description' => 'Basic features',
     'active' => true,
     'metadata' => ['plan_type' => 'basic'],
-]);
-
-// Using model directly
-$product = Product::create([
-    'name' => 'Pro Plan',
-    'description' => 'Professional features',
-    'active' => true,
 ]);
 </code-snippet>
 @endverbatim
@@ -125,23 +120,23 @@ $product = Product::create([
 @verbatim
 <code-snippet name="Create Price" lang="php">
 use LaravelCatalog\Models\Price;
-use LaravelCatalog\Facades\Catalog;
 
 // Recurring price (subscription)
-$recurringPrice = Catalog::createPrice($product, [
-    'amount' => 2999, // $29.99 in cents
-    'currency' => 'usd',
-    'recurring' => [
-        'interval' => 'month',
-        'interval_count' => 1,
-    ],
+$recurringPrice = Price::create([
+    'product_id' => $product->id,
+    'unit_amount' => 2999, // $29.99 in cents
+    'currency' => 'USD',
+    'type' => Price::TYPE_RECURRING,
+    'recurring_interval' => 'month',
+    'recurring_interval_count' => 1,
 ]);
 
 // One-time price
-$oneTimePrice = Catalog::createPrice($product, [
-    'amount' => 9999, // $99.99 in cents
-    'currency' => 'usd',
-    'type' => 'one_time',
+$oneTimePrice = Price::create([
+    'product_id' => $product->id,
+    'unit_amount' => 9999, // $99.99 in cents
+    'currency' => 'USD',
+    'type' => Price::TYPE_ONE_TIME,
 ]);
 </code-snippet>
 @endverbatim
@@ -151,17 +146,28 @@ $oneTimePrice = Catalog::createPrice($product, [
 @verbatim
 <code-snippet name="Sync to Stripe" lang="php">
 use LaravelCatalog\Facades\Catalog;
+use LaravelCatalog\Jobs\SyncProductToStripe;
+use LaravelCatalog\Models\Product;
 
-// Sync single product and its prices
+// Sync one product and its prices now
 Catalog::syncProductAndPrices($product);
 
-// Sync all products (if auto_sync is disabled)
-Catalog::syncAllProducts();
+// Sync on a queue, and record `last_synced_at`
+SyncProductToStripe::dispatch($product->id);
 
-// Queue sync job
-Catalog::queueSyncProduct($product);
+// On a connection and queue you choose
+SyncProductToStripe::dispatch($product->id)->onConnection('redis')->onQueue('stripe');
+
+// Sync every product
+Product::query()->each(function (Product $product): void {
+    SyncProductToStripe::dispatch($product->id);
+});
 </code-snippet>
 @endverbatim
+
+Dispatch the job where the app saves a product or price, not from the model's
+`saved` or `updated` event: the job saves those models too, so it would keep
+dispatching itself.
 
 ### Creating Checkout Sessions
 
@@ -170,20 +176,21 @@ Catalog::queueSyncProduct($product);
 use LaravelCatalog\Facades\Catalog;
 
 // Subscription checkout
-$checkout = Catalog::createCheckoutSession($user, [
-    'price' => $price->stripe_price_id,
-    'success_url' => route('checkout.success'),
-    'cancel_url' => route('checkout.cancel'),
-    'mode' => 'subscription',
-]);
+$checkout = Catalog::subscriptionCheckout(
+    $user,
+    $price,
+    route('checkout.success'),
+    route('checkout.cancel'),
+);
 
 // One-time payment checkout
-$checkout = Catalog::createCheckoutSession($user, [
-    'price' => $oneTimePrice->stripe_price_id,
-    'success_url' => route('checkout.success'),
-    'cancel_url' => route('checkout.cancel'),
-    'mode' => 'payment',
-]);
+$checkout = Catalog::oneTimeCheckout(
+    $user,
+    $oneTimePrice,
+    1, // quantity
+    route('checkout.success'),
+    route('checkout.cancel'),
+);
 
 // Redirect to checkout
 return redirect($checkout->url);
@@ -220,15 +227,18 @@ When FMS is installed, Catalog automatically configures FMS to use Catalog's `Pr
 @verbatim
 <code-snippet name="FMS Integration" lang="php">
 use ParticleAcademy\Fms\Facades\FMS;
-use LaravelCatalog\Models\Product;
+use LaravelCatalog\Models\Price;
 
 // Check feature access for user's subscription
 $user = auth()->user();
 $subscription = $user->subscriptions()->active()->first();
 
-if ($subscription) {
-    $product = $subscription->product();
-    
+// Cashier stores the Stripe price id; a catalog price keeps it in `external_id`
+$product = $subscription
+    ? Price::where('external_id', $subscription->stripe_price)->first()?->product
+    : null;
+
+if ($product) {
     foreach ($product->productFeatures as $feature) {
         if (FMS::canAccess($feature->key, $user)) {
             // Feature is available
@@ -241,8 +251,8 @@ if ($subscription) {
 ### Best Practices
 
 - Always create at least one Price before syncing a Product to Stripe
-- Use the Catalog facade for all operations to maintain consistency
-- Queue sync operations for better performance in production
+- Use the `Catalog` facade for sync and checkout, and the `Product` and `Price` models for everything else
+- Dispatch `SyncProductToStripe` rather than syncing during a request
 - Use metadata fields for custom product configurations
 - Use Product Features with FMS for feature-based access control
 - Always handle Stripe API errors gracefully

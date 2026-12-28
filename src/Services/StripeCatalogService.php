@@ -4,6 +4,7 @@ namespace LaravelCatalog\Services;
 
 use LaravelCatalog\Models\Price;
 use LaravelCatalog\Models\Product;
+use LaravelCatalog\StripeIdempotencyKey;
 use LaravelCatalog\StripeMetadata;
 use Illuminate\Support\Facades\Log;
 use Stripe\ErrorObject;
@@ -76,7 +77,8 @@ class StripeCatalogService
                 $stripeProduct = $this->stripe->products->update($product->external_id, $stripeProductData);
             } else {
                 // Create new Stripe product
-                $stripeProduct = $this->stripe->products->create($stripeProductData);
+                $key = StripeIdempotencyKey::for('product', $product->id, $stripeProductData);
+                $stripeProduct = $this->stripe->products->create($stripeProductData, array_filter(['idempotency_key' => $key]));
                 $product->external_id = $stripeProduct->id;
                 $product->save();
             }
@@ -310,7 +312,9 @@ class StripeCatalogService
     /** @param  array<string, mixed>  $data */
     private function createStripePrice(Price $price, array $data): void
     {
-        $price->external_id = $this->stripe->prices->create($data)->id;
+        // external_id still names the price this one replaces, if there is one.
+        $key = StripeIdempotencyKey::for('price', $price->id, $data, $price->external_id);
+        $price->external_id = $this->stripe->prices->create($data, array_filter(['idempotency_key' => $key]))->id;
         $price->save();
     }
 

@@ -469,6 +469,9 @@ When Stripe answers with an error, the sync throws Stripe's exception and
 `external_id` stays as it was, so you can sync again. The one exception is a price
 Stripe says does not exist: the sync creates it again.
 
+Every create carries an idempotency key. Sync again within 24 hours, before you edit the row:
+Stripe then returns what a lost create already made.
+
 Syncing a product that is already on Stripe clears its description there when yours
 is empty or `null`. `unit_label` and `images` are cleared only by an empty string and an
 empty list; `null` leaves what Stripe has. Stripe has no way to clear a statement

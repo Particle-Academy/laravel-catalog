@@ -15,7 +15,7 @@ use Throwable;
  */
 final class FakeStripeHttp implements ClientInterface
 {
-    /** @var list<array{method: string, path: string, params: array<string, mixed>}> */
+    /** @var list<array{method: string, path: string, params: array<string, mixed>, headers: list<string>}> */
     public array $requests = [];
 
     /** Runs while a request is "in flight", so a test can edit a row mid-sync. */
@@ -45,7 +45,7 @@ final class FakeStripeHttp implements ClientInterface
     public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
     {
         $path = (string) parse_url($absUrl, PHP_URL_PATH);
-        $this->requests[] = ['method' => $method, 'path' => $path, 'params' => $params];
+        $this->requests[] = ['method' => $method, 'path' => $path, 'params' => $params, 'headers' => $headers];
 
         if ($this->during) {
             ($this->during)($method, $path);
@@ -72,6 +72,22 @@ final class FakeStripeHttp implements ClientInterface
     public function sent(string $request): array
     {
         return array_column(array_filter($this->requests, fn (array $r): bool => "{$r['method']} {$r['path']}" === $request), 'params');
+    }
+
+    /** @return list<string|null> The idempotency key of each create on a path, null where none was sent. */
+    public function idempotencyKeys(string $path): array
+    {
+        $creates = array_filter($this->requests, fn (array $r): bool => $r['method'] === 'post' && $r['path'] === $path);
+
+        return array_values(array_map(function (array $request): ?string {
+            foreach ($request['headers'] as $header) {
+                if (str_starts_with($header, 'Idempotency-Key: ')) {
+                    return substr($header, strlen('Idempotency-Key: '));
+                }
+            }
+
+            return null;
+        }, $creates));
     }
 
     /** @return array<string, mixed> The metadata of the last write to a path. */

@@ -53,6 +53,11 @@ the request the real SDK would send and can edit a row while it is in flight.
 - **Only `resource_missing` from `prices.retrieve` means a price is gone.** Every
   other Stripe error is thrown. Creating a price after any other error leaves two on
   sale.
+- **Every create sends an idempotency key, and the key covers everything sent.**
+  `StripeIdempotencyKey` hashes the row's id, all the parameters and the Stripe id being
+  replaced. Leave one out and Stripe refuses the key, or returns the archived price when
+  an amount changes and changes back. No time or randomness: a retry must give the same key.
+  Change it together with `fancy-catalog-js` and `fancy-catalog-py`: `tests/fixtures/stripe-idempotency-keys.json` is the same file in all three.
 - **Stripe does not return a price as it was sent.** Tiers come back only
   with `expand`, with every amount written twice and `up_to: null` for `inf`;
   `custom_unit_amount` comes back without `enabled`. Compare them with

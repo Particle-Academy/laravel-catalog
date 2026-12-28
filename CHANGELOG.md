@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 No migration, and nothing to change in your code unless an entry says so.
 
 ### Fixed

@@ -33,6 +33,22 @@ Its refusals are tested there too, because a table of return values cannot
 express them. The suite version is pinned by `PINNED_SUITE_VERSION`: move it with
 the `require-dev` range.
 
+## Stripe in tests
+
+`tests/FakeStripeHttp.php` replaces the Stripe SDK's HTTP client, so a test sees
+the request the real SDK would send and can edit a row while it is in flight.
+
+## Traps
+
+- **Name every foreign key on a relation.** `Product`, `Price` and
+  `ProductFeature` are meant to be extended, and Laravel names a guessed key
+  after the subclass.
+- **Recording a sync must not move `updated_at`,** and must not stamp a row that
+  changed during the job. Times have whole-second precision, so the job compares
+  the row's contents, not its timestamps.
+- **`src/StripeMetadata.php` and `stripeMetadata` in `fancy-catalog-js` give the
+  same strings.** Change them together.
+
 ## Changelog
 
 Update `CHANGELOG.md` (`[Unreleased]`) in the same commit as the change.

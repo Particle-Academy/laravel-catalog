@@ -4,6 +4,7 @@ namespace LaravelCatalog\Services;
 
 use LaravelCatalog\Models\Price;
 use LaravelCatalog\Models\Product;
+use LaravelCatalog\StripeMetadata;
 use Illuminate\Support\Facades\Log;
 use Stripe\Exception\ApiErrorException;
 use Stripe\StripeClient;
@@ -32,7 +33,7 @@ class StripeCatalogService
             $stripeProductData = [
                 'name' => $product->name,
                 'active' => $product->active,
-                'metadata' => array_merge($product->metadata() ?? [], [
+                'metadata' => StripeMetadata::from($product->metadata(), [
                     'product_id' => $product->id,
                     // Store lookup_key in metadata because Stripe Products do not support lookup keys directly.
                     'product_lookup_key' => $product->lookupKey(),
@@ -128,7 +129,7 @@ class StripeCatalogService
                 'product' => $price->product->external_id,
                 'currency' => strtolower($price->currency),
                 'active' => $price->active,
-                'metadata' => array_merge($price->metadata() ?? [], [
+                'metadata' => StripeMetadata::from($price->metadata(), [
                     // Shared internal ID allowing us to link archived and replacement Stripe Prices.
                     'price_id' => $price->sharedPriceId(),
                     'product_id' => $price->product_id,

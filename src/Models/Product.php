@@ -46,7 +46,8 @@ class Product extends Model
      */
     public function productFeatures(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
-        return $this->belongsToMany(ProductFeature::class, config('catalog.tables.product_feature_configs') ?? 'product_feature_configs')
+        return $this->belongsToMany(ProductFeature::class, config('catalog.tables.product_feature_configs') ?? 'product_feature_configs', 'product_id', 'product_feature_id')
+            ->using(ProductFeatureConfig::class)
             ->withPivot([
                 'enabled',
                 'included_quantity',
@@ -91,7 +92,8 @@ class Product extends Model
      */
     public function prices(): HasMany
     {
-        return $this->hasMany(Price::class);
+        // Named, because a subclass would otherwise look for `<subclass>_id`.
+        return $this->hasMany(Price::class, 'product_id');
     }
 
     /**

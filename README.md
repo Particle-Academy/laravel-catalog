@@ -451,6 +451,27 @@ $catalogService = app(StripeCatalogService::class);
 $catalogService->syncProduct($product);
 ```
 
+The job sets `last_synced_at` on the product and its prices, and
+`$product->isOutOfSync()` reads it. A row edited while the job runs is not marked
+as synced, so `isOutOfSync()` stays `true` until the next sync sends the edit.
+
+#### Metadata on Stripe
+
+Your database keeps `metadata` exactly as you wrote it, nested or not. Stripe
+accepts only a flat list of strings, so its copy is written like this:
+
+| In your app | On Stripe |
+|---|---|
+| `['tier' => 'gold']` | `tier` = `gold` |
+| `['seats' => 5, 'beta' => true]` | `seats` = `5`, `beta` = `true` |
+| `['storefront' => ['plan' => ['show' => true]]]` | `storefront` = `{"plan":{"show":true}}` |
+| `['note' => null]` | not sent |
+
+Stripe allows 50 keys (including the two or three this package adds), 40
+characters in a key, 500 in a value, and no square brackets in a key. A product
+or price over a limit is not sent: the sync throws `StripeMetadataException`,
+which names the key. Nothing is shortened or dropped.
+
 #### Auto Sync
 
 Enable auto-sync in `config/catalog.php`:

@@ -57,7 +57,8 @@ class ProductFeature extends Model
      */
     public function products(): BelongsToMany
     {
-        return $this->belongsToMany(Product::class, config('catalog.tables.product_feature_configs') ?? 'product_feature_configs')
+        return $this->belongsToMany(Product::class, config('catalog.tables.product_feature_configs') ?? 'product_feature_configs', 'product_feature_id', 'product_id')
+            ->using(ProductFeatureConfig::class)
             ->withPivot([
                 'enabled',
                 'included_quantity',

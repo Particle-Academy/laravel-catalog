@@ -45,6 +45,10 @@ Find it with `search-backend-packages` (stack `php`); the Node twin is
 - **Plans are Products with recurring Prices.** There is no separate Plan model.
 - **Sync before checkout.** Products and Prices must be in Stripe before a
   checkout session is created.
+- **Metadata reaches Stripe as strings.** A nested value such as `storefront` is
+  one JSON string there; decode it if you read it back from Stripe. Metadata over
+  Stripe's limits (50 keys, 40-character keys, 500-character values) throws
+  `StripeMetadataException` and that product or price is not sent.
 - **`successUrl` is not proof of payment.** Fulfil on the webhook: listen for
   Cashier's `WebhookReceived`, handle `checkout.session.completed`, check
   `payment_status === 'paid'` (not `status === 'complete'`), and reconcile with

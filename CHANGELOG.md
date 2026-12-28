@@ -13,6 +13,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+No migration, and nothing to change in your code unless an entry says so.
+
+### Fixed
+
+- `$product->productFeatures()->attach()` and `->sync()` (and
+  `$feature->products()`) failed with `NOT NULL constraint failed:
+  product_feature_configs.id`. The row now gets its ULID from a new pivot model,
+  `LaravelCatalog\Models\ProductFeatureConfig`. An `id` you pass yourself is still
+  used, so a workaround keeps working and can be removed.
+- `isOutOfSync()` could stay `true` after a successful `SyncProductToStripe` job,
+  when the save fell in the next second. Recording a sync no longer changes
+  `updated_at` on the product or its prices. If you used `updated_at` to see when
+  a product was last synced, read `last_synced_at`.
+- A product or price edited while `SyncProductToStripe` was running was marked as
+  synced although Stripe never got the edit. It now stays out of sync until the
+  next sync.
+- Nested product and price metadata, such as the documented `storefront.plan.*`,
+  was sent to Stripe as nested fields, which Stripe does not accept. Each nested
+  value is now sent as one JSON string under its top-level key. Metadata in your
+  own database is unchanged. If you read this metadata from Stripe, decode the JSON.
+- Metadata over Stripe's limits (50 keys, 40-character keys, 500-character
+  values, no square brackets in keys) is refused with a `StripeMetadataException`
+  that names the key, before that product or price is sent. If you catch Stripe's
+  `ApiErrorException` for this case, catch the new exception too.
+- A class extending `Product` or `ProductFeature` looked for foreign keys named
+  after itself, such as `my_product_id`. `prices()`, `activePrices()`,
+  `productFeatures()` and `products()` now always use `product_id` and
+  `product_feature_id`. If you overrode these relations only to name the keys,
+  you can remove the overrides.
+
 ### Changed
 
 - Tests: the fancy-conformance pin moved from 0.71.0 to 0.72.0 (dev-only). No runtime change; nothing to do.

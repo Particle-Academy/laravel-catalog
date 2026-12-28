@@ -12,7 +12,7 @@ use ParticleAcademy\Conformance\Conformance;
  */
 
 /** Moved deliberately, with the range in composer.json. A pin that follows disk asserts nothing. */
-const PINNED_SUITE_VERSION = '0.72.0';
+const PINNED_SUITE_VERSION = '0.74.0';
 
 it('runs the pinned suite version', function () {
     $composer = json_decode((string) file_get_contents(__DIR__.'/../../composer.json'), true, 512, JSON_THROW_ON_ERROR);
@@ -33,7 +33,7 @@ it('agrees with shared/money-minor-units', function () {
 
     expect($summary['ok'])->toBeTrue(Conformance::formatSummary($summary));
     // Every row RAN: "ok" over zero rows would also be true.
-    expect($summary['passed'])->toBe(26);
+    expect($summary['passed'])->toBe(34);
     expect($summary['skipped'])->toBe(0);
 });
 

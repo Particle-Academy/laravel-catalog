@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
 **If you sell in Ugandan shillings (UGX), check your prices before you upgrade.
 If you have no UGX prices, do nothing.**
 
@@ -57,6 +59,11 @@ There is no migration, because only you know which amount was meant.
   `MoneyPrecisionException`. `Money::toMinorUnits()` takes only a number of decimals, so it cannot
   tell UGX from USD and accepts `5.50`. `Money::WHOLE_UNIT_CURRENCIES` lists ISK
   and UGX. Nothing to do; use it where you convert what a person typed.
+
+### Changed
+
+- Tests: the fancy-conformance pin moved to 0.74.0, which has eight new rows for UGX,
+  ISK, HUF and TWD (dev-only). Nothing to do.
 
 ## [0.15.0] - 2026-12-28
 

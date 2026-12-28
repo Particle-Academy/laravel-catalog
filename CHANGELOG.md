@@ -70,6 +70,9 @@ subscriptions on older copies keep running on them.
   stores. Syncing the model straight after creating it sent a one-time price. Usually
   nothing to do. If you create prices without a `type`, sync them once more: one that is
   one-time at Stripe is then replaced by a recurring one.
+- **A product or price created without `active` is synced as active,** which is what the
+  database stores. Syncing the model straight after creating it sent an empty value.
+  Nothing to do.
 
 ## [0.16.0] - 2026-12-28
 

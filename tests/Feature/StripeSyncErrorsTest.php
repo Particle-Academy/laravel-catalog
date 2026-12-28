@@ -199,6 +199,15 @@ it('takes a price saved without a type as recurring, like the database does', fu
     }
 })->with(['new' => [null, 1], 'on Stripe' => ['price_old', 0]]);
 
+it('takes a product and a price saved without active as active, like the database does', function () {
+    $product = Product::create(['name' => 'Plain']);
+    app(StripeCatalogService::class)->syncProduct($product);
+    ($this->sync)(Price::create(['product_id' => $this->product->id, 'currency' => 'USD', 'unit_amount' => 1900, 'recurring_interval' => 'month']));
+
+    expect($this->stripe->sent('post /v1/products')[0]['active'])->toBe('true')
+        ->and($this->stripe->sent('post /v1/prices')[0]['active'])->toBe('true');
+});
+
 it('creates a one-time price without a type, which Stripe does not know', function () {
     $price = ($this->price)(['type' => Price::TYPE_ONE_TIME, 'recurring_interval' => null, 'external_id' => null]);
 

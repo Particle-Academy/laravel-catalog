@@ -34,7 +34,8 @@ class StripeCatalogService
         try {
             $stripeProductData = [
                 'name' => $product->name,
-                'active' => $product->active,
+                // Null when it was created without one and not read again; the database says true.
+                'active' => $product->active ?? true,
                 'metadata' => StripeMetadata::from($product->metadata(), [
                     'product_id' => $product->id,
                     // Store lookup_key in metadata because Stripe Products do not support lookup keys directly.
@@ -141,7 +142,7 @@ class StripeCatalogService
             $stripePriceData = [
                 'product' => $price->product->external_id,
                 'currency' => strtolower($price->currency),
-                'active' => $price->active,
+                'active' => $price->active ?? true,
                 'metadata' => StripeMetadata::from($price->metadata(), [
                     // Shared internal ID allowing us to link archived and replacement Stripe Prices.
                     'price_id' => $price->sharedPriceId(),
@@ -254,7 +255,7 @@ class StripeCatalogService
                 } else {
                     // Just update metadata/active status
                     $updates = [
-                        'active' => $price->active,
+                        'active' => $price->active ?? true,
                         'metadata' => $stripePriceData['metadata'],
                     ];
 

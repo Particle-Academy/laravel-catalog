@@ -23,12 +23,20 @@ use TypeError;
 final class Money
 {
     /**
-     * Currencies with no minor unit, per Stripe's zero-decimal list.
+     * Currencies whose amounts Stripe takes as they are. Stripe also lists UGX as
+     * zero-decimal, but takes its amounts with two decimals: see below.
      */
     public const ZERO_DECIMAL_CURRENCIES = [
         'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA',
-        'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+        'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
     ];
+
+    /**
+     * Currencies that have no fractions, but whose amounts Stripe takes with two
+     * decimals that are always 00: 5 UGX is 500.
+     * https://docs.stripe.com/currencies#special-cases
+     */
+    public const WHOLE_UNIT_CURRENCIES = ['ISK', 'UGX'];
 
     /**
      * Currencies with three minor digits. Stripe also wants these amounts to be
@@ -38,7 +46,7 @@ final class Money
     public const THREE_DECIMAL_CURRENCIES = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
 
     /**
-     * How many minor digits a currency has: 0, 2 or 3.
+     * How many minor digits Stripe's amounts in a currency have: 0, 2 or 3.
      */
     public static function currencyExponent(string $currency): int
     {
@@ -49,6 +57,35 @@ final class Money
             in_array($code, self::THREE_DECIMAL_CURRENCIES, true) => 3,
             default => 2,
         };
+    }
+
+    /**
+     * An amount in a named currency to whole minor units: '5' UGX is 500.
+     *
+     * Unlike `toMinorUnits`, it knows the currency, so it also refuses a fraction
+     * of one that has two decimals on Stripe but no fractions (ISK, UGX).
+     *
+     * @param  string|int  $amount
+     *
+     * @throws MoneyPrecisionException when the currency cannot have the amount's fraction
+     * @throws InvalidArgumentException when it is not a plain decimal
+     * @throws OverflowException when the result does not fit an int
+     * @throws TypeError for anything but a string or an int
+     */
+    public static function toMinorUnitsFor(mixed $amount, string $currency): int
+    {
+        $code = strtoupper(trim($currency));
+        $exponent = self::currencyExponent($code);
+
+        if ($exponent === 0 || in_array($code, self::WHOLE_UNIT_CURRENCIES, true)) {
+            try {
+                self::toMinorUnits($amount, 0);
+            } catch (MoneyPrecisionException) {
+                throw new MoneyPrecisionException("{$code} cannot have a fraction. Round it deliberately before converting.");
+            }
+        }
+
+        return self::toMinorUnits($amount, $exponent);
     }
 
     /**

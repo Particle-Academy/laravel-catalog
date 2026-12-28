@@ -60,10 +60,11 @@ Find it with `search-backend-packages` (stack `php`); the Node twin is
   non-2xx makes Stripe redeliver indefinitely).
 
 - **Never convert a price with `* 100`.**
-  `Money::toMinorUnits('19.99', Money::currencyExponent('USD'))` is exact, takes
-  the string the user typed, and throws `MoneyPrecisionException` rather than
-  rounding. `Money::formatMinorUnits()` is the way back. JPY has no minor unit
-  and KWD has three digits, so look the exponent up.
+  `Money::toMinorUnitsFor('19.99', 'USD')` is exact, takes the string the user
+  typed, and throws `MoneyPrecisionException` rather than rounding.
+  `Money::formatMinorUnits($minor, Money::currencyExponent('USD'))` is the way back.
+  JPY has no minor unit, KWD has three digits, and Stripe takes 5 UGX or 5 ISK as
+  `500` although neither has fractions.
 
 ## When you build with this kit
 

@@ -241,7 +241,9 @@ unbounded mode.
 `Price::amountCents()` returns `?int` from 0.13.0 — a tiered price has no
 amount. Amounts are always whole minor units, never a float: "cents" in these
 names is a misnomer kept for compatibility, since JPY has no cent and KWD has
-three decimal places.
+three decimal places. Icelandic króna and Ugandan shillings have no fractions, but
+Stripe takes their amounts with two decimals: 5 UGX is `500`. Convert what a person
+typed with `Money::toMinorUnitsFor('5000', 'UGX')`, which knows this for each currency.
 
 ## Usage
 

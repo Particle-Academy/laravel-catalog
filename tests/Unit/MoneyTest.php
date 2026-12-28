@@ -25,6 +25,8 @@ it('agrees with shared/money-minor-units', function () {
     $summary = Conformance::runTable('shared/money-minor-units', static fn (array $case): mixed => match ($case['fn']) {
         'toMinorUnits' => Money::toMinorUnits($case['input']['amount'], $case['input']['exponent']),
         'formatMinorUnits' => Money::formatMinorUnits($case['input']['minor'], $case['input']['exponent']),
+        'currencyExponent' => Money::currencyExponent($case['input']['currency']),
+        'toMinorUnitsFor' => Money::toMinorUnitsFor($case['input']['amount'], $case['input']['currency']),
         'lineTotal' => Money::lineTotal($case['input']['unitAmount'], $case['input']['quantity']),
     });
     fwrite(STDERR, "\n".Conformance::formatSummary($summary)."\n");
@@ -67,4 +69,18 @@ it('reaches both ends of the integer range and refuses past them', function () {
 
 it('looks the exponent up', function (string $currency, int $exponent) {
     expect(Money::currencyExponent($currency))->toBe($exponent);
-})->with([['usd', 2], [' JPY ', 0], ['kwd', 3], ['XOF', 0], ['EUR', 2]]);
+})->with([['usd', 2], [' JPY ', 0], ['kwd', 3], ['XOF', 0], ['EUR', 2], ['UGX', 2], ['isk', 2], ['HUF', 2], ['TWD', 2]]);
+
+// The examples on https://docs.stripe.com/currencies#special-cases.
+it('converts an amount in a named currency', function (string $amount, string $currency, int $minor) {
+    expect(Money::toMinorUnitsFor($amount, $currency))->toBe($minor);
+})->with([
+    ['5', 'UGX', 500], ['5.00', ' ugx ', 500], ['5', 'ISK', 500], ['-5', 'UGX', -500],
+    ['10.45', 'HUF', 1045], ['800.45', 'TWD', 80045],
+    ['19.99', 'USD', 1999], ['1000', 'JPY', 1000], ['1.005', 'KWD', 1005],
+]);
+
+it('refuses a fraction of a currency that cannot have one', function (string $amount, string $currency) {
+    expect(fn () => Money::toMinorUnitsFor($amount, $currency))
+        ->toThrow(MoneyPrecisionException::class, strtoupper($currency).' cannot have a fraction');
+})->with([['5.50', 'UGX'], ['5.005', 'ugx'], ['0.01', 'ISK'], ['5.5', 'JPY']]);

@@ -6,8 +6,10 @@ use LaravelCatalog\Models\Price;
 use LaravelCatalog\Models\Product;
 use LaravelCatalog\StripeMetadata;
 use Illuminate\Support\Facades\Log;
+use Stripe\ErrorObject;
 use Stripe\Exception\ApiErrorException;
 use Stripe\StripeClient;
+use Stripe\StripeObject;
 
 /**
  * StripeCatalogService
@@ -58,7 +60,13 @@ class StripeCatalogService
             }
 
             if ($product->external_id) {
-                // Update existing Stripe product
+                // Stripe keeps a field the request leaves out, so one that was
+                // removed here is sent empty, which clears it. Stripe has no way
+                // to clear statement_descriptor.
+                $stripeProductData['description'] = (string) $product->description;
+                $stripeProductData['unit_label'] = (string) $product->unit_label;
+                $stripeProductData['images'] = $product->images ?: '';
+
                 $stripeProduct = $this->stripe->products->update($product->external_id, $stripeProductData);
             } else {
                 // Create new Stripe product
@@ -200,76 +208,62 @@ class StripeCatalogService
                 $stripePriceData['type'] = 'one_time';
             }
 
-            // Check if price already exists and if pricing has changed
-            if ($price->external_id) {
-                try {
-                    $existingPrice = $this->stripe->prices->retrieve($price->external_id);
+            $existingPrice = $price->external_id ? $this->findStripePrice($price->external_id) : null;
 
-                    // Compare key fields to see if we need a new price
-                    // Both sides normalised to null: Stripe returns
-                    // `unit_amount: null` for a tiered price, and this side may
-                    // hold null or an integer that arrived from JSON as a
-                    // string. `!==` between null and 0 is a difference; between
-                    // "1999" and 1999 it is also a difference, and either one
-                    // archives a live price and churns its id for nothing.
-                    $pricingChanged = ! self::sameAmount($existingPrice->unit_amount, $price->unit_amount)
-                        || $existingPrice->currency !== strtolower($price->currency)
-                        || ($price->type === Price::TYPE_RECURRING && (
-                            $existingPrice->recurring->interval !== $price->recurring_interval
-                            || $existingPrice->recurring->interval_count !== ($price->recurring_interval_count ?? 1)
-                            || ($existingPrice->recurring->usage_type ?? 'licensed') !== ($stripePriceData['recurring']['usage_type'] ?? 'licensed')
-                        ))
-                        || ($existingPrice->billing_scheme ?? 'per_unit') !== ($stripePriceData['billing_scheme'] ?? 'per_unit')
-                        || ($existingPrice->tiers_mode ?? null) !== ($stripePriceData['tiers_mode'] ?? null)
-                        || json_encode($existingPrice->tiers ?? []) !== json_encode($stripePriceData['tiers'] ?? [])
-                        // Compared order-INSENSITIVELY: these are maps, and the two sides
-                        // come from different places -- Stripe returns its own key order,
-                        // we build ours. A plain json_encode compare called identical
-                        // pricing "changed", archiving a live price and creating a
-                        // replacement, which churns the price id and orphans whatever
-                        // referenced it. `tiers` above stays ordered: it is a list.
-                        || ! self::sameShape($existingPrice->transform_quantity ?? [], $stripePriceData['transform_quantity'] ?? [])
-                        || ! self::sameShape($existingPrice->custom_unit_amount ?? [], $stripePriceData['custom_unit_amount'] ?? []);
+            if ($existingPrice) {
+                // Compare key fields to see if we need a new price
+                // Both sides normalised to null: Stripe returns
+                // `unit_amount: null` for a tiered price, and this side may
+                // hold null or an integer that arrived from JSON as a
+                // string. `!==` between null and 0 is a difference; between
+                // "1999" and 1999 it is also a difference, and either one
+                // archives a live price and churns its id for nothing.
+                $pricingChanged = ! self::sameAmount($existingPrice->unit_amount, $price->unit_amount)
+                    || $existingPrice->currency !== strtolower($price->currency)
+                    || ($price->type === Price::TYPE_RECURRING && (
+                        $existingPrice->recurring->interval !== $price->recurring_interval
+                        || $existingPrice->recurring->interval_count !== ($price->recurring_interval_count ?? 1)
+                        || ($existingPrice->recurring->usage_type ?? 'licensed') !== ($stripePriceData['recurring']['usage_type'] ?? 'licensed')
+                    ))
+                    || ($existingPrice->billing_scheme ?? 'per_unit') !== ($stripePriceData['billing_scheme'] ?? 'per_unit')
+                    || ($existingPrice->tiers_mode ?? null) !== ($stripePriceData['tiers_mode'] ?? null)
+                    || self::comparableTiers($existingPrice->tiers ?? []) !== self::comparableTiers($stripePriceData['tiers'] ?? [])
+                    // Compared order-INSENSITIVELY: these are maps, and the two sides
+                    // come from different places -- Stripe returns its own key order,
+                    // we build ours. A plain json_encode compare called identical
+                    // pricing "changed", archiving a live price and creating a
+                    // replacement, which churns the price id and orphans whatever
+                    // referenced it. `tiers` above stays ordered: it is a list.
+                    || ! self::sameShape($existingPrice->transform_quantity ?? [], $stripePriceData['transform_quantity'] ?? [])
+                    || self::comparableCustomAmount($existingPrice->custom_unit_amount ?? null) !== self::comparableCustomAmount($stripePriceData['custom_unit_amount'] ?? null);
 
-                    if ($pricingChanged) {
-                        // Archive old price
-                        $this->stripe->prices->update($price->external_id, ['active' => false]);
+                if ($pricingChanged) {
+                    // Prices are immutable: archive the old one, then create its
+                    // replacement. If either fails, external_id still names the
+                    // old price, so the next sync does this again.
+                    $this->stripe->prices->update($price->external_id, ['active' => false]);
+                    $this->createStripePrice($price, $stripePriceData);
+                } else {
+                    // Just update metadata/active status
+                    $updates = [
+                        'active' => $price->active,
+                        'metadata' => $stripePriceData['metadata'],
+                    ];
 
-                        // Create new price (prices are immutable)
-                        $stripePrice = $this->stripe->prices->create($stripePriceData);
-
-                        $price->external_id = $stripePrice->id;
-                        $price->save();
-                    } else {
-                        // Just update metadata/active status
-                        $updates = [
-                            'active' => $price->active,
-                            'metadata' => $stripePriceData['metadata'],
-                        ];
-
-                        // Changing ONLY the lookup key leaves pricing untouched,
-                        // so it lands here rather than in the archive-and-replace
-                        // branch. Omitting it would make that edit a silent
-                        // no-op: saved locally, never sent, and a lookup by the
-                        // new key finds nothing.
-                        if ($price->lookup_key) {
-                            $updates['lookup_key'] = $price->lookup_key;
-                            $updates['transfer_lookup_key'] = true;
-                        }
-
-                        $this->stripe->prices->update($price->external_id, $updates);
+                    // Changing ONLY the lookup key leaves pricing untouched,
+                    // so it lands here rather than in the archive-and-replace
+                    // branch. Omitting it would make that edit a silent
+                    // no-op: saved locally, never sent, and a lookup by the
+                    // new key finds nothing.
+                    if ($price->lookup_key) {
+                        $updates['lookup_key'] = $price->lookup_key;
+                        $updates['transfer_lookup_key'] = true;
                     }
-                } catch (ApiErrorException $e) {
-                    // Price doesn't exist in Stripe, create it
-                    $stripePrice = $this->stripe->prices->create($stripePriceData);
-                    $price->external_id = $stripePrice->id;
-                    $price->save();
+
+                    $this->stripe->prices->update($price->external_id, $updates);
                 }
             } else {
-                // Create new Stripe price
-                $stripePrice = $this->stripe->prices->create($stripePriceData);
-                $price->external_id = $stripePrice->id;
-                $price->save();
+                $this->createStripePrice($price, $stripePriceData);
             }
 
             return $price;
@@ -282,6 +276,33 @@ class StripeCatalogService
 
             throw $e;
         }
+    }
+
+    /**
+     * The price Stripe holds, or null when Stripe says there is none.
+     *
+     * Any other error is thrown: after a timeout or a rate limit the price may well
+     * exist, and creating it again would leave two on sale.
+     */
+    private function findStripePrice(string $id): ?StripeObject
+    {
+        try {
+            // Stripe leaves the tiers out unless they are asked for.
+            return $this->stripe->prices->retrieve($id, ['expand' => ['tiers']]);
+        } catch (ApiErrorException $e) {
+            if ($e->getStripeCode() === ErrorObject::CODE_RESOURCE_MISSING) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function createStripePrice(Price $price, array $data): void
+    {
+        $price->external_id = $this->stripe->prices->create($data)->id;
+        $price->save();
     }
 
     /**
@@ -323,6 +344,49 @@ class StripeCatalogService
         }
 
         return (int) $a === (int) $b;
+    }
+
+    /**
+     * Tiers in one form, so the ones Stripe returns compare with the ones it was
+     * sent. Stripe returns every amount twice (`unit_amount` and
+     * `unit_amount_decimal`), null for what was left out, and `up_to: null` for the
+     * `inf` it was given.
+     *
+     * @return list<array{0: string, 1: string, 2: string}>
+     */
+    private static function comparableTiers(mixed $tiers): array
+    {
+        $amount = static function (mixed $decimal, mixed $whole): string {
+            $value = (string) ($decimal ?? $whole ?? 0);
+
+            return str_contains($value, '.') ? rtrim(rtrim($value, '0'), '.') : $value;
+        };
+
+        return array_map(static fn (array $tier): array => [
+            (string) ($tier['up_to'] ?? 'inf'),
+            $amount($tier['flat_amount_decimal'] ?? null, $tier['flat_amount'] ?? null),
+            $amount($tier['unit_amount_decimal'] ?? null, $tier['unit_amount'] ?? null),
+        ], array_values(json_decode((string) json_encode($tiers), true) ?? []));
+    }
+
+    /**
+     * The limits of a customer-chosen amount, or null when there is none. Stripe
+     * takes `enabled` but does not return it, and returns null for a limit that
+     * was left out.
+     *
+     * @return array{0: ?int, 1: ?int, 2: ?int}|null
+     */
+    private static function comparableCustomAmount(mixed $custom): ?array
+    {
+        $custom = json_decode((string) json_encode($custom), true);
+        if (! $custom || ! ($custom['enabled'] ?? true)) {
+            return null;
+        }
+
+        return array_map(
+            static fn (string $limit): ?int => isset($custom[$limit]) ? (int) $custom[$limit] : null,
+            ['maximum', 'minimum', 'preset'],
+        );
     }
 
     /** Deep equality that ignores map key order. Lists keep theirs. */

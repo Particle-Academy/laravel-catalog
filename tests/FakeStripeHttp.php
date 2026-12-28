@@ -7,6 +7,7 @@ namespace LaravelCatalog\Tests;
 use Closure;
 use Stripe\ApiRequestor;
 use Stripe\HttpClient\ClientInterface;
+use Throwable;
 
 /**
  * Stripe at the HTTP seam: the real SDK builds each request, nothing leaves the
@@ -22,6 +23,14 @@ final class FakeStripeHttp implements ClientInterface
 
     /** @var array<string, mixed> What a `GET /v1/prices/{id}` answers. */
     public array $existingPrice = [];
+
+    /**
+     * Failures by request, such as `'post /v1/prices'`: an exception to throw, or
+     * the HTTP status and the `error` body Stripe answers with.
+     *
+     * @var array<string, Throwable|array{0: int, 1: array<string, string>}>
+     */
+    public array $fail = [];
 
     private int $sequence = 0;
 
@@ -42,11 +51,27 @@ final class FakeStripeHttp implements ClientInterface
             ($this->during)($method, $path);
         }
 
+        $failure = $this->fail["{$method} {$path}"] ?? null;
+        if ($failure instanceof Throwable) {
+            throw $failure;
+        }
+        if ($failure) {
+            return [json_encode(['error' => $failure[1]]), $failure[0], []];
+        }
+
+        // Stripe leaves the tiers out unless the request expands them.
+        $hidden = in_array('tiers', $params['expand'] ?? [], true) ? [] : ['tiers' => true];
         $body = $method === 'get' && str_starts_with($path, '/v1/prices/')
-            ? $this->existingPrice
+            ? array_diff_key($this->existingPrice, $hidden)
             : ['id' => (str_contains($path, 'prices') ? 'price_' : 'prod_').++$this->sequence, 'object' => 'fake'];
 
         return [json_encode($body), 200, []];
+    }
+
+    /** @return list<array<string, mixed>> The params of each request like `'post /v1/prices'`. */
+    public function sent(string $request): array
+    {
+        return array_column(array_filter($this->requests, fn (array $r): bool => "{$r['method']} {$r['path']}" === $request), 'params');
     }
 
     /** @return array<string, mixed> The metadata of the last write to a path. */

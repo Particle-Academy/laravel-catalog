@@ -50,6 +50,15 @@ the request the real SDK would send and can edit a row while it is in flight.
   same strings,** and so does `stripe_metadata.py` in `fancy-catalog-py`. Change
   them together. `tests/fixtures/stripe-metadata-strings.json` is the same file
   in all three.
+- **Only `resource_missing` from `prices.retrieve` means a price is gone.** Every
+  other Stripe error is thrown. Creating a price after any other error leaves two on
+  sale.
+- **Stripe does not return a price as it was sent.** Tiers come back only
+  with `expand`, with every amount written twice and `up_to: null` for `inf`;
+  `custom_unit_amount` comes back without `enabled`. Compare them with
+  `comparableTiers` and `comparableCustomAmount`. A false difference archives a live
+  price on every sync. `StripeSyncErrorsTest` has the same cases as the tests in
+  `fancy-catalog-js` and `fancy-catalog-py`.
 - **Docs may only name `Catalog::` methods that exist.** `DocsTest` checks it.
 
 ## Changelog

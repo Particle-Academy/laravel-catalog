@@ -45,6 +45,11 @@ Find it with `search-backend-packages` (stack `php`); the Node twin is
 - **Plans are Products with recurring Prices.** There is no separate Plan model.
 - **Sync before checkout.** Products and Prices must be in Stripe before a
   checkout session is created.
+- **A sync throws Stripe's errors** (timeout, rate limit, wrong key) and leaves
+  `external_id` alone. Sync again; do not clear `external_id`, which would make a
+  second price.
+- **Your app's description, unit label and images win.** A sync clears the ones
+  that are empty in your app, also when somebody typed them in Stripe's dashboard.
 - **Metadata reaches Stripe as strings.** A nested value such as `storefront` is
   one JSON string there; decode it if you read it back from Stripe. Metadata over
   Stripe's limits (50 keys, 40-character keys, 500-character values) throws

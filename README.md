@@ -661,6 +661,72 @@ stripe listen --forward-to localhost:8000/stripe/webhook
 stripe trigger checkout.session.completed
 ```
 
+#### When your app has its own subscriptions table
+
+Cashier dispatches `WebhookReceived` first and then runs its own handler. For
+subscription events, and when a customer is deleted, that handler looks up the
+customer and writes to **Cashier's** `subscriptions` and `subscription_items`
+tables. If your app keeps a `subscriptions` table of its own with other columns,
+that write fails after your listener has run. Stripe then gets an error and sends
+the event again.
+
+Keep the signed endpoint and leave those handlers out. Turn Cashier's routes off
+and register your own in a service provider:
+
+```php
+use App\Http\Controllers\StripeWebhookController;
+use Illuminate\Support\Facades\Route;
+use Laravel\Cashier\Cashier;
+
+public function register(): void
+{
+    Cashier::ignoreRoutes();
+}
+
+public function boot(): void
+{
+    // Outside the "web" group, so there is no CSRF check to exclude.
+    Route::post('stripe/webhook', [StripeWebhookController::class, 'handleWebhook'])
+        ->name('cashier.webhook');
+}
+```
+
+The signature check stays, because it is in the constructor you inherit:
+
+```php
+namespace App\Http\Controllers;
+
+use Laravel\Cashier\Http\Controllers\WebhookController;
+
+class StripeWebhookController extends WebhookController
+{
+    // Your listener on WebhookReceived handles these. Cashier's tables do not exist here.
+    protected function handleCustomerSubscriptionCreated(array $payload)
+    {
+        return $this->successMethod();
+    }
+
+    protected function handleCustomerSubscriptionUpdated(array $payload)
+    {
+        return $this->successMethod();
+    }
+
+    protected function handleCustomerSubscriptionDeleted(array $payload)
+    {
+        return $this->successMethod();
+    }
+
+    // Cashier also forgets the customer's stripe_id here. Do that in your listener.
+    protected function handleCustomerDeleted(array $payload)
+    {
+        return $this->successMethod();
+    }
+}
+```
+
+`ignoreRoutes()` also removes Cashier's `cashier.payment` page. Register that
+route yourself if you use it to confirm payments.
+
 #### Fulfilment must be idempotent
 
 Stripe **retries** deliveries, so the same event arrives more than once. If you

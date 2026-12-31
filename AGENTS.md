@@ -60,6 +60,11 @@ Find it with `search-backend-packages` (stack `php`); the Node twin is
   your own id put in the checkout `metadata`.
 - **Set `STRIPE_WEBHOOK_SECRET`.** Without it Cashier does not verify
   signatures and the endpoint accepts anything posted to it.
+- **An app with its own `subscriptions` table must not use Cashier's webhook
+  route as it is.** After `WebhookReceived`, Cashier writes subscription events
+  to its own tables; without them the request fails and Stripe sends it again.
+  Call `Cashier::ignoreRoutes()` and extend its `WebhookController`: see "When
+  your app has its own subscriptions table" in the README.
 - **Fulfilment must be idempotent.** Stripe retries deliveries; guard on your
   own record's state, and do not let a failure bubble out of the listener (a
   non-2xx makes Stripe redeliver indefinitely).
